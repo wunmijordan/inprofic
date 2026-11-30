@@ -3,6 +3,9 @@ from . import views
 from .repricing_views import customer_reprice
 
 urlpatterns = [
+    path("manual-invoices/", views.manual_invoice_list, name="manual_invoice_list"),
+    path("manual-invoices/create/", views.manual_invoice_create, name="manual_invoice_create"),
+    path("manual-invoices/<int:pk>/", views.manual_invoice_document, name="manual_invoice_document"),
     path("customers/<int:pk>/reprice/", customer_reprice, name="customer_reprice"),
     path("customers/", views.customer_list, name="customer_list"),
     path("customers/<int:pk>/activity/", views.customer_activity, name="customer_activity"),

@@ -540,6 +540,15 @@
     "added_on": "2026-11-06"
   },
   {
+    "id": "market-stock-reference-invoices",
+    "name": "Manual Market Stock reference invoices",
+    "group": "operations",
+    "audience": "distribution teams and business owners",
+    "proof": "Build and retain a printable storefront-style invoice from a saved-customer snapshot or a new bill-to name, a single date or date range, and configured product selling portions or custom lines when the live Market Stock record is incomplete. The reference stack stays outside stock, sales, payment, customer-balance and audit records, so historical operating data is never changed just to produce a document.",
+    "highlight": "NEW",
+    "added_on": "2026-11-30"
+  },
+  {
     "id": "production-order-proposals",
     "name": "Shareable production proposals across customers and channels",
     "group": "operations",

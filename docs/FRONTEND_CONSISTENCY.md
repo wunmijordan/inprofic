@@ -127,4 +127,9 @@ and other sales activity provide a period invoice form with an unchecked
 **Include earlier outstanding balances** control. Payment labels and return
 credits use the selected end date. Invoice/stock documents reuse the storefront
 receipt partial and print styles; they open separately from the activity editor.
+The Market Stock toolbar also opens a stacked reference-invoice list. Its manual
+builder uses the shared formset line control and creates a normal printable
+invoice without touching operational records. Existing-customer selection only
+copies a document snapshot; product choices pair quantity with the configured
+selling unit and packaging factor.
 See [Market Stock documents](MARKET_STOCK_DOCUMENTS.md).

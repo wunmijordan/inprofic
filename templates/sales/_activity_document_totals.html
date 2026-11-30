@@ -1,6 +1,8 @@
 {% load core_extras %}
 <div class="border-t border-stone-100 bg-stone-50/70 px-6 py-6 sm:px-8">
-  {% if not activity_document.non_sale %}
+  {% if activity_document.manual_reference %}
+  <div class="text-right"><p class="text-xs font-bold uppercase tracking-wider text-stone-400">Invoice total</p><p class="mt-1 font-display text-3xl font-semibold text-stone-900" data-document-total>{{ activity_document.total|money:store_business.currency_symbol }}</p></div>
+  {% elif not activity_document.non_sale %}
   <dl class="space-y-2 text-sm text-stone-600">
     {% if activity_document.brought_forward %}<div class="flex justify-between gap-4"><dt>Earlier outstanding included</dt><dd>{{ activity_document.brought_forward|money:store_business.currency_symbol }}</dd></div>{% endif %}
     <div class="flex justify-between gap-4"><dt>Sales in period</dt><dd>{{ activity_document.period_sales|money:store_business.currency_symbol }}</dd></div>

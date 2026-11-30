@@ -1,7 +1,7 @@
 from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from core.models import BusinessOwnedModel, TimestampedModel
 
 
@@ -92,6 +92,81 @@ class CustomerProductPrice(BusinessOwnedModel):
 
     def __str__(self):
         return f"{self.customer.name} — {self.finished_good.name} — {self.get_channel_display()} — {self.price}"
+
+
+class ManualInvoice(BusinessOwnedModel):
+    """A saved reference invoice that is deliberately outside live operations.
+
+    These documents allow staff to invoice work that was not captured in the
+    operational record at the time.  They never create a Sale, stock movement,
+    receipt, customer balance, or audit event.
+    """
+    invoice_number = models.PositiveBigIntegerField(editable=False)
+    period_start = models.DateField()
+    period_end = models.DateField()
+    customer_name = models.CharField(max_length=160)
+    customer_phone = models.CharField(max_length=40, blank=True, default="")
+    customer_email = models.EmailField(blank=True, default="")
+    customer_note = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["business", "invoice_number"], name="unique_manual_invoice_number_per_business"),
+        ]
+        indexes = [
+            models.Index(fields=["business", "period_start", "period_end"], name="manual_invoice_period_idx"),
+        ]
+
+    def clean(self):
+        super().clean()
+        if self.period_start and self.period_end and self.period_start > self.period_end:
+            raise ValidationError({"period_end": "The end date must be on or after the start date."})
+
+    def save(self, *args, **kwargs):
+        if not self.pk and not self.invoice_number:
+            # Locking the tenant row keeps this compact sequence reliable without
+            # adding a second operational sequence model.
+            with transaction.atomic():
+                self.business.__class__.objects.select_for_update().get(pk=self.business_id)
+                latest = (
+                    type(self).raw_objects.filter(business_id=self.business_id)
+                    .order_by("-invoice_number")
+                    .values_list("invoice_number", flat=True)
+                    .first()
+                )
+                self.invoice_number = (latest or 0) + 1
+                return super().save(*args, **kwargs)
+        return super().save(*args, **kwargs)
+
+    @property
+    def reference(self):
+        return f"MDI-{self.invoice_number:06d}"
+
+    @property
+    def total(self):
+        return sum((line.line_total for line in self.lines.all()), Decimal("0"))
+
+    def __str__(self):
+        return f"{self.reference} — {self.customer_name}"
+
+
+class ManualInvoiceLine(TimestampedModel):
+    invoice = models.ForeignKey(ManualInvoice, on_delete=models.CASCADE, related_name="lines")
+    description = models.CharField(max_length=200)
+    quantity = models.DecimalField(max_digits=14, decimal_places=2)
+    unit = models.CharField(max_length=60, blank=True, default="")
+    unit_price = models.DecimalField(max_digits=14, decimal_places=2)
+
+    class Meta:
+        ordering = ["id"]
+
+    @property
+    def line_total(self):
+        return (self.quantity * self.unit_price).quantize(Decimal(".01"))
+
+    def __str__(self):
+        return f"{self.invoice.reference} — {self.description}"
 
 
 class Sale(BusinessOwnedModel):

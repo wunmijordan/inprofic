@@ -33,6 +33,33 @@ test('customer period invoice uses the storefront document and prints the select
   await invoice.setViewportSize({width:390,height:844});
   expect(await invoice.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
+test('manual Market Stock invoice prints typed lines without operating activity',async({page})=>{
+  await page.goto('/inventory/market-stock/');
+  await page.getByRole('link',{name:/^Reference invoices/}).click();
+  await page.getByRole('link',{name:'Build invoice',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Build reference invoice',exact:true})).toBeVisible();
+  const start=page.locator('input[name=period_start]');
+  await start.fill('2026-11-30');
+  await page.locator('input[name=period_end]').fill('2026-12-01');
+  await page.locator('input[name=customer_name]').fill('Manual customer');
+  await expect(page.locator('select[name="lines-0-product_option"]')).toContainText('Fixture Loaf');
+  await page.locator('input[name="lines-0-description"]').fill('Manual bread invoice');
+  await page.locator('input[name="lines-0-quantity"]').fill('4');
+  await page.locator('input[name="lines-0-unit_price"]').fill('120');
+  await page.getByRole('button',{name:'Add line',exact:true}).click();
+  await expect(page.locator('input[name="lines-1-description"]')).toBeVisible();
+  await page.locator('input[name="lines-1-description"]').fill('Delivery');
+  await page.locator('input[name="lines-1-quantity"]').fill('1');
+  await page.locator('input[name="lines-1-unit_price"]').fill('500');
+  await page.getByRole('button',{name:'Issue invoice',exact:true}).click();
+  await expect(page.locator('.receipt-card')).toBeVisible();
+  await expect(page.locator('.receipt-card')).toContainText('Manual bread invoice');
+  await expect(page.locator('.receipt-card')).toContainText('₦ 980');
+  await expect(page.locator('.receipt-card')).not.toContainText('Payment:');
+  await expect(page.locator('.receipt-card')).not.toContainText('Reference only');
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
 test('all other destinations expose period documents with accurate labels',async({page})=>{
   for(const [target,label] of [['Physical Store sales','Invoice'],['Online guest','Invoice'],['Physical Store','Stock transfer'],['Staff issue · Bakery team','Stock issue']]){
     await page.goto('/inventory/market-stock/');

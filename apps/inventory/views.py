@@ -246,6 +246,7 @@ def sample_setup(request):
 @login_required
 def market_stock(request):
     from .distribution_summary import distribution_summaries, customer_directory, customer_labels
+    from sales.models import ManualInvoice
     if not user_has_permission(request.user, request.business, "inventory", "view"):
         return render(request, "403.html", status=403)
     today = timezone.localdate()
@@ -291,6 +292,7 @@ def market_stock(request):
         "damage_value": damage_value,
         "expiry_value": expiry_value,
         "today": today,
+        "manual_invoice_count": ManualInvoice.objects.filter(business=request.business).count(),
     })
 
 

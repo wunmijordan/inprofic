@@ -6,12 +6,14 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
 from django.db.models import Prefetch, Q
+from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_http_methods
 
-from .forms import SaleForm, SaleItemFormSet, CustomerForm, CustomerProductPriceFormSet
-from .models import Customer, CustomerPayment, CustomerProductPrice, Sale, SaleItem, return_prefetch
+from .forms import (SaleForm, SaleItemFormSet, CustomerForm, CustomerProductPriceFormSet,
+                    ManualInvoiceForm, ManualInvoiceLineFormSet, manual_invoice_product_options)
+from .models import Customer, CustomerPayment, CustomerProductPrice, ManualInvoice, Sale, SaleItem, return_prefetch
 from inventory.models import FinishedGood
 from production.models import ProductionCostSnapshot
 from inventory.services import consume_transferred_physical_stock, record_finished_good_movement
@@ -298,6 +300,82 @@ def sale_delete(request, pk):
 def sale_invoice(request, pk):
     sale = get_object_or_404(Sale.objects.prefetch_related("items__finished_good"), pk=pk)
     return sale_invoice_pdf(sale)
+
+
+def _manual_invoice_allowed(request, permission):
+    from accounts.services import user_has_permission
+    return user_has_permission(request.user, request.business, 'sales', permission)
+
+
+@login_required
+@require_GET
+def manual_invoice_list(request):
+    if not _manual_invoice_allowed(request, 'view'):
+        return render(request, '403.html', status=403)
+    invoices = ManualInvoice.objects.filter(business=request.business).prefetch_related('lines')
+    return render(request, 'sales/manual_invoice_list.html', {
+        'invoices': Paginator(invoices, 25).get_page(request.GET.get('page')),
+    })
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def manual_invoice_create(request):
+    if not _manual_invoice_allowed(request, 'edit'):
+        return render(request, '403.html', status=403)
+    invoice = ManualInvoice(business=request.business, created_by=request.user)
+    product_options = manual_invoice_product_options(request.business)
+    if request.method == 'POST':
+        form = ManualInvoiceForm(request.POST, instance=invoice, business=request.business)
+        formset = ManualInvoiceLineFormSet(
+            request.POST, instance=invoice, prefix='lines',
+            form_kwargs={'business': request.business, 'product_options': product_options},
+        )
+        if form.is_valid() and formset.is_valid():
+            with transaction.atomic():
+                invoice = form.save(commit=False)
+                invoice.business = request.business
+                invoice.created_by = request.user
+                invoice.save()
+                formset.instance = invoice
+                formset.save()
+            messages.success(request, f'{invoice.reference} is ready to print.')
+            return redirect('manual_invoice_document', pk=invoice.pk)
+    else:
+        entry_date = ledger.default_entry_date()
+        form = ManualInvoiceForm(
+            instance=invoice, business=request.business,
+            initial={'period_start': entry_date, 'period_end': entry_date},
+        )
+        formset = ManualInvoiceLineFormSet(
+            instance=invoice, prefix='lines',
+            form_kwargs={'business': request.business, 'product_options': product_options},
+        )
+    return render(request, 'sales/manual_invoice_form.html', {
+        'form': form, 'formset': formset,
+        'manual_invoice_product_options': product_options,
+        'manual_invoice_customers': [
+            {'id': customer.pk, 'name': customer.name, 'phone': customer.phone, 'email': customer.email}
+            for customer in Customer.objects.filter(business=request.business).order_by('name')
+        ],
+    })
+
+
+@login_required
+@require_GET
+def manual_invoice_document(request, pk):
+    from .activity_documents import manual_invoice_document as document_data, render_document
+    if not _manual_invoice_allowed(request, 'view'):
+        return render(request, '403.html', status=403)
+    invoice = get_object_or_404(
+        ManualInvoice.objects.filter(business=request.business).prefetch_related('lines'), pk=pk,
+    )
+    return render_document(
+        request, document_data(invoice), name=invoice.customer_name,
+        customer_phone=invoice.customer_phone, customer_email=invoice.customer_email,
+        customer_note=invoice.customer_note, start=invoice.period_start, end=invoice.period_end,
+        reference=invoice.reference,
+    )
 
 
 @login_required

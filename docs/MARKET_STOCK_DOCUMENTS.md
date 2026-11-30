@@ -25,8 +25,23 @@ contact details, typography, product layout and print styling. Use **Download /
 print invoice** to print or save a PDF. Physical Store transfers use **Stock
 transfer**, and staff/gifting withdrawals use **Stock issue**, with payment shown
 as **Not applicable**. These documents do not create a sale, cash receipt or tax
-clearance record. Documents retain the active business and ledger scope and are
+clearance record. Period documents retain the active business and ledger scope and are
 available only to users permitted to view the corresponding records.
+
+## Manual reference invoices
+
+Use **Stock Distribution → Reference invoices → Build invoice** when the work to
+invoice was not entered into the current Market Stock records. Choose any saved
+customer to copy their details into this invoice, or type a new bill-to name;
+neither action changes the live customer list. Enter a single date or a From/To
+period, then choose a product and its available selling portion or enter a
+custom line. Quantity uses the selected selling unit, including its configured
+packaging factor. The issued document is retained in the Reference invoices list and prints with
+the same storefront invoice layout as period invoices. It is a document snapshot:
+creating it does not release or adjust stock, create a Sale, change customer
+receivables, record a payment, send an e-invoice, or add an audit event. The
+customer-facing printout contains only the normal invoice details, period, lines
+and total.
 
 ## Corrections
 

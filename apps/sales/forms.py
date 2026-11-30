@@ -1,11 +1,12 @@
 from core.forms import ProductChoiceLabelsMixin, SellingPortionEntryMixin
+from core.quantities import format_quantity, product_portion
 from django import forms
 from django.forms import inlineformset_factory
 from core.forms import ExistingAwareInlineFormSet
 from django.db.models import Q
-from .models import Customer, Sale, SaleItem, CustomerProductPrice
+from .models import Customer, Sale, SaleItem, CustomerProductPrice, ManualInvoice, ManualInvoiceLine
 from core.models import CashAccount
-from inventory.models import FinishedGood
+from inventory.models import BulkPackProfile, FinishedGood, IndividualSaleOption
 
 INPUT_CLS = "w-full rounded-md border border-[#D9CFB4] bg-white px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#8f172d]/30 focus:border-[#8f172d]"
 
@@ -109,6 +110,156 @@ class SaleItemForm(SellingPortionEntryMixin, StyledModelForm):
 
 
 SaleItemFormSet = inlineformset_factory(Sale, SaleItem, form=SaleItemForm, formset=ExistingAwareInlineFormSet, extra=1, can_delete=True)
+
+
+class ManualInvoiceForm(StyledModelForm):
+    existing_customer = forms.ModelChoiceField(
+        queryset=Customer.objects.none(), required=False,
+        empty_label="Enter a customer not on this list",
+        label="Existing customer (optional)",
+        help_text="Selecting a customer fills this invoice only. It does not change the customer record.",
+    )
+
+    class Meta:
+        model = ManualInvoice
+        fields = ["period_start", "period_end", "customer_name", "customer_phone", "customer_email", "customer_note"]
+        widgets = {
+            "period_start": forms.DateInput(attrs={"type": "date"}),
+            "period_end": forms.DateInput(attrs={"type": "date"}),
+            "customer_note": forms.Textarea(attrs={"rows": 2}),
+        }
+
+    def __init__(self, *args, business=None, **kwargs):
+        self.business = business
+        super().__init__(*args, **kwargs)
+        self.fields["existing_customer"].queryset = (
+            Customer.objects.filter(business=business).order_by("name")
+            if business else Customer.objects.none()
+        )
+        self.fields["existing_customer"].label_from_instance = lambda customer: (
+            customer.name if customer.active else f"{customer.name} (archived)"
+        )
+        self.fields["customer_name"].required = False
+
+    def clean(self):
+        cleaned = super().clean()
+        customer = cleaned.get("existing_customer")
+        name = (cleaned.get("customer_name") or "").strip()
+        if customer:
+            name = name or customer.name
+            cleaned["customer_phone"] = (cleaned.get("customer_phone") or "").strip() or customer.phone
+            cleaned["customer_email"] = (cleaned.get("customer_email") or "").strip() or customer.email
+        if not name:
+            self.add_error("customer_name", "Enter the customer or bill-to name.")
+        cleaned["customer_name"] = name
+        return cleaned
+
+
+def manual_invoice_product_options(business):
+    """Invoice-only selling choices; they snapshot labels without touching stock."""
+    goods = (
+        FinishedGood.objects.filter(business=business).select_related("portion_profile")
+        .prefetch_related("channel_prices").order_by("name", "pk")
+    )
+    individual_options = IndividualSaleOption.objects.filter(
+        business=business, active=True, distribution_enabled=True,
+    ).select_related("finished_good").order_by("finished_good__name", "sort_order", "name", "pk")
+    bulk_packs = (
+        BulkPackProfile.objects.filter(business=business, active=True).select_related("finished_good")
+        .order_by("finished_good__name", "sort_order", "name", "pk")
+    )
+
+    options = {}
+
+    def add(key, good, unit, factor, price, *, label_suffix=""):
+        unit = (unit or good.unit or "").strip()
+        factor_label = format_quantity(factor, good.unit) if factor != 1 else unit
+        unit_label = unit if factor == 1 and unit == good.unit else f"{unit} · {factor_label}"
+        options[key] = {
+            "name": good.name,
+            "unit": unit,
+            "unit_label": unit_label,
+            "price": str(price) if price is not None else "",
+            "label": f"{good.name} · {unit_label}{label_suffix}",
+        }
+
+    for good in goods:
+        unit, factor = product_portion(good)
+        add(f"standard:{good.pk}", good, unit, factor, good.explicit_selling_price_for("distribution"))
+    for option in individual_options:
+        unit = option.customer_unit or option.name
+        add(
+            f"individual:{option.pk}", option.finished_good,
+            unit, option.base_quantity, option.distribution_price,
+            label_suffix=f" · {option.name}" if option.customer_unit else "",
+        )
+    for pack in bulk_packs:
+        unit = pack.customer_unit or pack.name
+        add(
+            f"bulk:{pack.pk}", pack.finished_good,
+            unit, pack.base_quantity, pack.price,
+            label_suffix=f" · {pack.name}" if pack.customer_unit else "",
+        )
+    return options
+
+
+class ManualInvoiceLineForm(StyledModelForm):
+    product_option = forms.ChoiceField(
+        choices=(), required=False, label="Product (optional)",
+        help_text="Choose a product and its available selling portion, or leave this blank for a custom line.",
+    )
+
+    class Meta:
+        model = ManualInvoiceLine
+        fields = ["description", "quantity", "unit", "unit_price"]
+        widgets = {
+            "quantity": forms.NumberInput(attrs={"min": "0.01", "step": "0.01", "data-formset-default": ""}),
+            "unit": forms.HiddenInput(),
+            "unit_price": forms.NumberInput(attrs={"min": "0", "step": "0.01", "data-formset-default": ""}),
+        }
+
+    def __init__(self, *args, business=None, product_options=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.product_options = product_options if product_options is not None else (
+            manual_invoice_product_options(business) if business else {}
+        )
+        self.fields["product_option"].choices = [("", "Custom line")] + [
+            (key, option["label"]) for key, option in self.product_options.items()
+        ]
+        self.fields["description"].required = False
+        self.fields["quantity"].widget.attrs["class"] = (
+            "w-full min-w-0 border-0 bg-transparent px-2.5 py-1.5 text-sm "
+            "focus:outline-none"
+        )
+
+    def clean(self):
+        cleaned = super().clean()
+        option = self.product_options.get(cleaned.get("product_option"))
+        description = (cleaned.get("description") or "").strip()
+        if option:
+            cleaned["unit"] = option["unit"]
+            cleaned["description"] = description or option["name"]
+        elif not description:
+            self.add_error("description", "Enter a description or choose a product.")
+        return cleaned
+
+    def clean_quantity(self):
+        quantity = self.cleaned_data["quantity"]
+        if quantity <= 0:
+            raise forms.ValidationError("Enter a quantity greater than zero.")
+        return quantity
+
+    def clean_unit_price(self):
+        price = self.cleaned_data["unit_price"]
+        if price < 0:
+            raise forms.ValidationError("Unit price cannot be negative.")
+        return price
+
+
+ManualInvoiceLineFormSet = inlineformset_factory(
+    ManualInvoice, ManualInvoiceLine, form=ManualInvoiceLineForm,
+    formset=ExistingAwareInlineFormSet, extra=1, can_delete=True, min_num=1, validate_min=True,
+)
 
 
 class CustomerProductPriceForm(StyledModelForm):

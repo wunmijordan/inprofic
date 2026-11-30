@@ -112,6 +112,12 @@ what was borrowed and what was deliberately left out).
   an unchecked option to include earlier outstanding balances. Transfers and
   staff/gifting issues use stock documents with no payment. Audited corrections
   cover Online/direct Market Stock sales and staff/gifting issues too.
+  Market Stock also keeps a separate stack of manually built reference invoices
+  for work that was not entered into live stock records; each can cover one day
+  or a date range, copy an existing customer or capture a new bill-to snapshot,
+  and use configured product selling portions or custom lines. They print in the
+  same storefront invoice style without changing stock, sales, payments or audit
+  history.
   See [documents and corrections](docs/MARKET_STOCK_DOCUMENTS.md).
   Recorded customer returns credit the original invoice
   balance without changing cash receipts. Redistributable goods return to Market

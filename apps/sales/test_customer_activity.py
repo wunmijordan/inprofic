@@ -89,3 +89,70 @@ class CustomerActivityTests(TestCase):
         self.assertEqual(page.status_code,200)
         self.assertNotIn('orders',page.context)
         self.assertNotIn('returns',page.context)
+
+    def test_manual_invoice_is_saved_for_reference_without_operational_records(self):
+        from core.models import AuditLog, FinancialTransaction
+        from inventory.models import MarketStockMovement, StockMovement
+        from sales.models import ManualInvoice
+        create = reverse('manual_invoice_create')
+        response = self.client.post(create, {
+            'period_start': '2026-10-09', 'period_end': '2026-10-09',
+            'customer_name': 'Ada', 'customer_phone': '08000000000', 'customer_email': 'ada@example.test',
+            'customer_note': 'Thank you for your order.',
+            'lines-TOTAL_FORMS': '2', 'lines-INITIAL_FORMS': '0', 'lines-MIN_NUM_FORMS': '1', 'lines-MAX_NUM_FORMS': '1000',
+            'lines-0-description': 'Bread delivery', 'lines-0-quantity': '4', 'lines-0-unit': 'loaves', 'lines-0-unit_price': '120',
+            'lines-1-description': 'Delivery', 'lines-1-quantity': '1', 'lines-1-unit': 'service', 'lines-1-unit_price': '500',
+        })
+        self.assertRedirects(response, reverse('manual_invoice_document', args=[1]))
+        invoice = ManualInvoice.raw_objects.get(business=self.business)
+        self.assertEqual((invoice.reference, invoice.total), ('MDI-000001', 980))
+        self.assertFalse(Sale.raw_objects.filter(business=self.business).exists())
+        self.assertFalse(FinancialTransaction.raw_objects.filter(business=self.business).exists())
+        self.assertFalse(StockMovement.raw_objects.filter(business=self.business).exists())
+        self.assertFalse(MarketStockMovement.raw_objects.filter(business=self.business).exists())
+        self.assertFalse(AuditLog.raw_objects.filter(business=self.business).exists())
+        page = self.client.get(reverse('manual_invoice_document', args=[invoice.pk]))
+        self.assertContains(page, 'Bread delivery')
+        self.assertContains(page, 'MDI-000001')
+        self.assertContains(page, 'Invoice total')
+        self.assertNotContains(page, 'Payment is not recorded')
+        self.assertNotContains(page, 'Reference only')
+        self.assertNotContains(page, 'Payment:')
+
+    def test_manual_invoice_rejects_invalid_period_and_is_business_scoped(self):
+        invalid = self.client.post(reverse('manual_invoice_create'), {
+            'period_start': '2026-10-11', 'period_end': '2026-10-10', 'customer_name': 'Ada',
+            'lines-TOTAL_FORMS': '1', 'lines-INITIAL_FORMS': '0', 'lines-MIN_NUM_FORMS': '1', 'lines-MAX_NUM_FORMS': '1000',
+            'lines-0-description': 'Bread', 'lines-0-quantity': '1', 'lines-0-unit': 'loaf', 'lines-0-unit_price': '100',
+        })
+        self.assertEqual(invalid.status_code, 200)
+        self.assertContains(invalid, 'end date must be on or after')
+        other = Business.objects.create(name='Manual invoice other', slug='manual-invoice-other')
+        from sales.models import ManualInvoice, ManualInvoiceLine
+        invoice = ManualInvoice.raw_objects.create(business=other, period_start=date(2026, 10, 1), period_end=date(2026, 10, 1), customer_name='Private')
+        ManualInvoiceLine.objects.create(invoice=invoice, description='Private line', quantity=1, unit_price=1)
+        self.assertEqual(self.client.get(reverse('manual_invoice_document', args=[invoice.pk])).status_code, 404)
+
+    def test_manual_invoice_uses_customer_snapshot_and_selected_selling_portion(self):
+        from inventory.models import ProductPortionProfile
+        from sales.models import ManualInvoice
+        ProductPortionProfile.raw_objects.create(
+            business=self.business, finished_good=self.good, active=True,
+            customer_unit='pack', base_quantity=4,
+        )
+        create = reverse('manual_invoice_create')
+        page = self.client.get(create)
+        self.assertContains(page, 'Existing customer (optional)')
+        self.assertContains(page, 'Bread · pack · 4 loaves')
+        response = self.client.post(create, {
+            'period_start': '2026-10-09', 'period_end': '2026-10-09',
+            'existing_customer': self.customer.pk, 'customer_name': '', 'customer_phone': '', 'customer_email': '',
+            'lines-TOTAL_FORMS': '1', 'lines-INITIAL_FORMS': '0', 'lines-MIN_NUM_FORMS': '1', 'lines-MAX_NUM_FORMS': '1000',
+            'lines-0-product_option': f'standard:{self.good.pk}', 'lines-0-description': '',
+            'lines-0-quantity': '2', 'lines-0-unit': 'tampered', 'lines-0-unit_price': '320',
+        })
+        self.assertRedirects(response, reverse('manual_invoice_document', args=[1]))
+        invoice = ManualInvoice.raw_objects.get(business=self.business)
+        line = invoice.lines.get()
+        self.assertEqual((invoice.customer_name, invoice.customer_phone, line.description, line.unit), ('Ada', '', 'Bread', 'pack'))
+        self.assertEqual(Customer.raw_objects.filter(business=self.business).count(), 1)

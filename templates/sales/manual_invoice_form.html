@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="mx-auto max-w-5xl space-y-4" data-ui-workspace>
+  <div class="flex flex-wrap items-start justify-between gap-3">
+    <div><h2 class="text-xl font-display font-semibold">Build reference invoice</h2><p class="mt-1 text-sm">Create a printable invoice from the details you enter here.</p></div>
+    <a href="{% url 'manual_invoice_list' %}" class="workspace-action">Reference invoices</a>
+  </div>
+  <form method="post" class="workspace-card p-4 sm:p-6" data-form-size="wide" data-no-dialog novalidate>
+    {% csrf_token %}
+    {% if form.non_field_errors %}<div role="alert" class="mb-4 rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{{ form.non_field_errors }}</div>{% endif %}
+    <section aria-labelledby="invoice-details-heading">
+      <h3 id="invoice-details-heading" class="font-semibold">Invoice details</h3>
+      <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {% for field in form %}<div class="min-w-0 {% if field.name == 'customer_note' %}sm:col-span-2 lg:col-span-3{% endif %}"><label for="{{ field.id_for_label }}" class="mb-1 block text-xs font-medium">{{ field.label }}{% if field.field.required %} <span class="text-rose-700">*</span>{% endif %}</label>{{ field }}{% if field.help_text %}<p class="mt-1 text-xs">{{ field.help_text }}</p>{% endif %}{% for error in field.errors %}<p class="mt-1 text-xs text-rose-700">{{ error }}</p>{% endfor %}</div>{% endfor %}
+      </div>
+    </section>
+    <section class="mt-6" data-formset aria-labelledby="invoice-lines-heading">
+      <div class="flex flex-wrap items-center justify-between gap-3"><div><h3 id="invoice-lines-heading" class="font-semibold">Invoice lines</h3><p class="mt-1 text-xs">Choose a product and selling portion, or enter a custom description.</p></div><button type="button" data-add-formset data-formset-prefix="lines" data-formset-container="manual-invoice-lines" class="workspace-action">Add line</button></div>
+      {{ formset.management_form }}
+      {% if formset.non_form_errors %}<div role="alert" class="mt-3 rounded-md border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">{{ formset.non_form_errors }}</div>{% endif %}
+      <div class="mt-3 overflow-x-auto rounded-xl border border-[var(--ui-border)]">
+        <table class="w-full min-w-[880px] text-sm"><thead><tr><th class="p-2 text-left">Product</th><th class="p-2 text-left">Description</th><th class="p-2 text-left">Quantity / unit</th><th class="p-2 text-right">Unit price</th><th class="w-16"></th></tr></thead><tbody id="manual-invoice-lines">
+          {% for row in formset %}<tr {% if forloop.first %}data-formset-row{% endif %} class="border-t border-[var(--ui-border)]"><td class="p-2">{{ row.id }}{{ row.product_option }}{% for error in row.product_option.errors %}<p class="mt-1 text-xs text-rose-700">{{ error }}</p>{% endfor %}</td><td class="p-2">{{ row.description }}{% for error in row.description.errors %}<p class="mt-1 text-xs text-rose-700">{{ error }}</p>{% endfor %}</td><td class="p-2">{{ row.unit }}<div class="flex min-w-[180px] items-center overflow-hidden rounded-md border border-[var(--ui-border)] bg-[var(--ui-surface)] focus-within:ring-2 focus-within:ring-[color:var(--ui-accent)]"><span class="min-w-0 flex-1">{{ row.quantity }}</span><span data-manual-line-unit class="border-l border-[var(--ui-border)] px-2 py-1.5 text-xs text-[var(--ui-surface-muted-text)]">—</span></div>{% for error in row.quantity.errors %}<p class="mt-1 text-xs text-rose-700">{{ error }}</p>{% endfor %}</td><td class="p-2">{{ row.unit_price }}{% for error in row.unit_price.errors %}<p class="mt-1 text-xs text-rose-700">{{ error }}</p>{% endfor %}</td><td class="p-2 text-center"><span class="hidden">{{ row.DELETE }}</span></td></tr>{% endfor %}
+        </tbody></table>
+      </div>
+    </section>
+    <div class="mt-6 flex flex-wrap justify-end gap-3"><a href="{% url 'manual_invoice_list' %}" class="workspace-action">Cancel</a><button type="submit" class="workspace-action workspace-action-primary">Issue invoice</button></div>
+  </form>
+</div>
+{{ manual_invoice_product_options|json_script:"manual-invoice-product-options" }}
+{{ manual_invoice_customers|json_script:"manual-invoice-customers" }}
+<script>
+  (() => {
+    const options = JSON.parse(document.getElementById('manual-invoice-product-options').textContent);
+    const customers = Object.fromEntries(JSON.parse(document.getElementById('manual-invoice-customers').textContent).map((customer) => [String(customer.id), customer]));
+
+    function wireLine(row) {
+      const product = row.querySelector('select[name$="-product_option"]');
+      const description = row.querySelector('input[name$="-description"]');
+      const unit = row.querySelector('input[name$="-unit"]');
+      const unitLabel = row.querySelector('[data-manual-line-unit]');
+      const price = row.querySelector('input[name$="-unit_price"]');
+      if (!product || product.dataset.manualInvoiceWired) return;
+      product.dataset.manualInvoiceWired = '1';
+      const refresh = (selected) => {
+        const option = options[product.value];
+        unit.value = option ? option.unit : '';
+        unitLabel.textContent = option ? option.unit_label : '—';
+        if (selected && option) {
+          description.value = option.name;
+          if (option.price) price.value = option.price;
+        }
+      };
+      product.addEventListener('change', () => refresh(true));
+      refresh(false);
+    }
+
+    function wireLines(root = document) {
+      root.querySelectorAll('#manual-invoice-lines tr').forEach(wireLine);
+    }
+
+    const existingCustomer = document.querySelector('[name="existing_customer"]');
+    if (existingCustomer) {
+      existingCustomer.addEventListener('change', () => {
+        const customer = customers[existingCustomer.value];
+        if (!customer) return;
+        document.querySelector('[name="customer_name"]').value = customer.name;
+        document.querySelector('[name="customer_phone"]').value = customer.phone;
+        document.querySelector('[name="customer_email"]').value = customer.email;
+      });
+    }
+    document.addEventListener('inprofic:formset-row-added', (event) => wireLine(event.detail.row));
+    wireLines();
+  })();
+</script>
+{% endblock %}

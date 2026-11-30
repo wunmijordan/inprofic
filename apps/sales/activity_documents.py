@@ -135,13 +135,32 @@ def sale_document(business, sales, *, start, end, include_earlier=False):
             'include_earlier': include_earlier, 'period_sales': totals['gross']-totals['brought_forward'], **totals}
 
 
-def render_document(request, document, *, name, start, end, reference, customer=None):
+def manual_invoice_document(invoice):
+    """Adapt a manually entered reference invoice to the shared receipt view."""
+    lines = [
+        {
+            'name': line.description,
+            'quantity': format_quantity(line.quantity, line.unit or 'unit'),
+            'unit_price': line.unit_price,
+            'line_total': line.line_total,
+        }
+        for line in invoice.lines.all()
+    ]
+    return {
+        'title': 'Invoice', 'status': '', 'hide_document_status': True,
+        'hide_payment_status': True, 'manual_reference': True, 'lines': lines, 'total': invoice.total,
+    }
+
+
+def render_document(request, document, *, name, start, end, reference, customer=None,
+                    customer_phone='', customer_email='', customer_note=''):
     document.update(start=start, end=end, reference=reference)
     response = render(request, 'sales/activity_invoice.html', {
         'store_business': request.business, 'hide_storefront_header': True,
         'activity_document': document, 'receipt_items': document['lines'],
-        'customer_name': name, 'customer_phone': customer.phone if customer else '',
-        'customer_email': getattr(customer, 'email', '') if customer else '',
+        'customer_name': name, 'customer_phone': customer.phone if customer else customer_phone,
+        'customer_email': getattr(customer, 'email', '') if customer else customer_email,
+        'customer_note': customer_note,
     })
     patch_cache_control(response, private=True, no_store=True)
     return response

@@ -223,7 +223,7 @@ function shellBizKey(){var c=window.INPROFIC_SHELL||{};return c.bizKey||'anonymo
         el.textContent = '—';
       });
       newRow.querySelectorAll('.client-field-error').forEach((el) => el.remove());
-      newRow.querySelectorAll('div.text-rose-600, span.text-rose-600').forEach((el) => {
+      newRow.querySelectorAll('div.text-rose-600, span.text-rose-600, p.text-rose-600, p.text-rose-700').forEach((el) => {
         if (!el.querySelector('input, select, textarea')) el.remove();
       });
 
@@ -263,6 +263,17 @@ function shellBizKey(){var c=window.INPROFIC_SHELL||{};return c.bizKey||'anonymo
 
       container.appendChild(newRow);
       totalForms.value = String(formCount + 1);
+      document.dispatchEvent(new CustomEvent('inprofic:formset-row-added', {
+        detail: { prefix, row: newRow },
+      }));
       return newRow;
     }
+
+    document.querySelectorAll('[data-add-formset]').forEach((button) => {
+      if (button.dataset.formsetWired) return;
+      button.dataset.formsetWired = '1';
+      button.addEventListener('click', () => addFormsetRow(
+        button.dataset.formsetPrefix, button.dataset.formsetContainer,
+      ));
+    });
   
