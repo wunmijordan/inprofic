@@ -115,6 +115,7 @@ class CustomerActivityTests(TestCase):
         self.assertContains(page, 'Bread delivery')
         self.assertContains(page, 'MDI-000001')
         self.assertContains(page, 'Invoice total')
+        self.assertContains(self.client.get(reverse('manual_invoice_list')), 'MDI-000001')
         self.assertNotContains(page, 'Payment is not recorded')
         self.assertNotContains(page, 'Reference only')
         self.assertNotContains(page, 'Payment:')
@@ -144,6 +145,7 @@ class CustomerActivityTests(TestCase):
         page = self.client.get(create)
         self.assertContains(page, 'Existing customer (optional)')
         self.assertContains(page, 'Bread · pack · 4 loaves')
+        self.assertEqual(page.context['formset'].total_form_count(), 1)
         response = self.client.post(create, {
             'period_start': '2026-10-09', 'period_end': '2026-10-09',
             'existing_customer': self.customer.pk, 'customer_name': '', 'customer_phone': '', 'customer_email': '',

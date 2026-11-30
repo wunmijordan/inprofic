@@ -298,7 +298,7 @@ class ManualInvoiceLineForm(StyledModelForm):
 
 ManualInvoiceLineFormSet = inlineformset_factory(
     ManualInvoice, ManualInvoiceLine, form=ManualInvoiceLineForm,
-    formset=ExistingAwareInlineFormSet, extra=1, can_delete=True, min_num=1, validate_min=True,
+    formset=ExistingAwareInlineFormSet, extra=0, can_delete=True, min_num=1, validate_min=True,
 )
 
 

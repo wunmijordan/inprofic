@@ -51,8 +51,8 @@
       const unit = row.querySelector('input[name$="-unit"]');
       const unitLabel = row.querySelector('[data-manual-line-unit]');
       const price = row.querySelector('input[name$="-unit_price"]');
-      if (!product || product.dataset.manualInvoiceWired) return;
-      product.dataset.manualInvoiceWired = '1';
+      if (!product || product.dataset.wired) return;
+      product.dataset.wired = '1';
       const refresh = (selected, refreshPrice = false) => {
         const option = options[product.value];
         unit.value = option ? option.unit : '';

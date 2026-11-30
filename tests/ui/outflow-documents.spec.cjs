@@ -48,13 +48,15 @@ test('manual Market Stock invoice prints typed lines without operating activity'
   await page.locator('input[name="lines-0-unit_price"]').fill('120');
   await page.getByRole('button',{name:'Add line',exact:true}).click();
   await expect(page.locator('input[name="lines-1-description"]')).toBeVisible();
-  await page.locator('input[name="lines-1-description"]').fill('Delivery');
+  await page.locator('select[name="lines-1-product_option"]').selectOption({label:/Fixture Loaf/},{force:true});
+  await expect(page.locator('input[name="lines-1-description"]')).toHaveValue('Fixture Loaf');
+  await expect(page.locator('input[name="lines-1-unit_price"]')).toHaveValue('250');
+  await expect(page.locator('#manual-invoice-lines tr').nth(1).locator('[data-manual-line-unit]')).toContainText('loaf');
   await page.locator('input[name="lines-1-quantity"]').fill('1');
-  await page.locator('input[name="lines-1-unit_price"]').fill('500');
   await page.getByRole('button',{name:'Issue invoice',exact:true}).click();
   await expect(page.locator('.receipt-card')).toBeVisible();
   await expect(page.locator('.receipt-card')).toContainText('Manual bread invoice');
-  await expect(page.locator('.receipt-card')).toContainText('₦ 980');
+  await expect(page.locator('.receipt-card')).toContainText('₦ 730');
   await expect(page.locator('.receipt-card')).not.toContainText('Payment:');
   await expect(page.locator('.receipt-card')).not.toContainText('Reference only');
   await page.setViewportSize({width:390,height:844});
