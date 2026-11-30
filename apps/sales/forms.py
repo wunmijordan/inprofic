@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from core.forms import ProductChoiceLabelsMixin, SellingPortionEntryMixin
 from core.quantities import format_quantity, product_portion
 from django import forms
@@ -171,7 +173,7 @@ def manual_invoice_product_options(business):
 
     options = {}
 
-    def add(key, good, unit, factor, price, *, label_suffix=""):
+    def add(key, good, unit, factor, price, *, label_suffix="", customer_price_eligible=False):
         unit = (unit or good.unit or "").strip()
         factor_label = format_quantity(factor, good.unit) if factor != 1 else unit
         unit_label = unit if factor == 1 and unit == good.unit else f"{unit} · {factor_label}"
@@ -180,12 +182,17 @@ def manual_invoice_product_options(business):
             "unit": unit,
             "unit_label": unit_label,
             "price": str(price) if price is not None else "",
+            "finished_good_id": str(good.pk),
+            "customer_price_eligible": customer_price_eligible,
             "label": f"{good.name} · {unit_label}{label_suffix}",
         }
 
     for good in goods:
         unit, factor = product_portion(good)
-        add(f"standard:{good.pk}", good, unit, factor, good.explicit_selling_price_for("distribution"))
+        add(
+            f"standard:{good.pk}", good, unit, factor,
+            good.explicit_selling_price_for("distribution"), customer_price_eligible=True,
+        )
     for option in individual_options:
         unit = option.customer_unit or option.name
         add(
@@ -203,6 +210,24 @@ def manual_invoice_product_options(business):
     return options
 
 
+def manual_invoice_customer_prices(business):
+    """Distribution price agreements keyed for the manual invoice form.
+
+    A manual invoice snapshots the same standard-product price hierarchy as a
+    distribution release: a customer's agreement takes precedence over the
+    channel price. Package-specific selling options already carry their own
+    configured price and intentionally do not use this map.
+    """
+    if not business:
+        return {}
+    prices = {}
+    for customer_id, good_id, price in CustomerProductPrice.objects.filter(
+        business=business, customer__business=business, channel="distribution",
+    ).values_list("customer_id", "finished_good_id", "price"):
+        prices.setdefault(str(customer_id), {})[str(good_id)] = str(price)
+    return prices
+
+
 class ManualInvoiceLineForm(StyledModelForm):
     product_option = forms.ChoiceField(
         choices=(), required=False, label="Product (optional)",
@@ -218,15 +243,18 @@ class ManualInvoiceLineForm(StyledModelForm):
             "unit_price": forms.NumberInput(attrs={"min": "0", "step": "0.01", "data-formset-default": ""}),
         }
 
-    def __init__(self, *args, business=None, product_options=None, **kwargs):
+    def __init__(self, *args, business=None, product_options=None, customer_prices=None, customer_id=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.product_options = product_options if product_options is not None else (
             manual_invoice_product_options(business) if business else {}
         )
+        self.customer_prices = customer_prices or {}
+        self.customer_id = str(customer_id) if customer_id else ""
         self.fields["product_option"].choices = [("", "Custom line")] + [
             (key, option["label"]) for key, option in self.product_options.items()
         ]
         self.fields["description"].required = False
+        self.fields["unit_price"].required = False
         self.fields["quantity"].widget.attrs["class"] = (
             "w-full min-w-0 border-0 bg-transparent px-2.5 py-1.5 text-sm "
             "focus:outline-none"
@@ -239,8 +267,20 @@ class ManualInvoiceLineForm(StyledModelForm):
         if option:
             cleaned["unit"] = option["unit"]
             cleaned["description"] = description or option["name"]
+            if cleaned.get("unit_price") is None:
+                price = option["price"]
+                if option["customer_price_eligible"]:
+                    price = self.customer_prices.get(self.customer_id, {}).get(
+                        option["finished_good_id"], price,
+                    )
+                if price == "":
+                    self.add_error("unit_price", "Enter a unit price for this product.")
+                else:
+                    cleaned["unit_price"] = Decimal(str(price))
         elif not description:
             self.add_error("description", "Enter a description or choose a product.")
+        elif cleaned.get("unit_price") is None:
+            self.add_error("unit_price", "Enter a unit price for this line.")
         return cleaned
 
     def clean_quantity(self):
@@ -251,7 +291,7 @@ class ManualInvoiceLineForm(StyledModelForm):
 
     def clean_unit_price(self):
         price = self.cleaned_data["unit_price"]
-        if price < 0:
+        if price is not None and price < 0:
             raise forms.ValidationError("Unit price cannot be negative.")
         return price
 

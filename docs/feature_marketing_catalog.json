@@ -544,7 +544,7 @@
     "name": "Manual Market Stock reference invoices",
     "group": "operations",
     "audience": "distribution teams and business owners",
-    "proof": "Build and retain a printable storefront-style invoice from a saved-customer snapshot or a new bill-to name, a single date or date range, and configured product selling portions or custom lines when the live Market Stock record is incomplete. The reference stack stays outside stock, sales, payment, customer-balance and audit records, so historical operating data is never changed just to produce a document.",
+    "proof": "Build and retain a printable storefront-style invoice from a saved-customer snapshot or a new bill-to name, a single date or date range, and configured product selling portions or custom lines when the live Market Stock record is incomplete. Standard products use the selected customer's Distribution agreement before the channel price; explicit individual and bulk portion prices stay with their portions. The reference stack stays outside stock, sales, payment, customer-balance and audit records, so historical operating data is never changed just to produce a document.",
     "highlight": "NEW",
     "added_on": "2026-11-30"
   },

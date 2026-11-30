@@ -149,10 +149,29 @@ class CustomerActivityTests(TestCase):
             'existing_customer': self.customer.pk, 'customer_name': '', 'customer_phone': '', 'customer_email': '',
             'lines-TOTAL_FORMS': '1', 'lines-INITIAL_FORMS': '0', 'lines-MIN_NUM_FORMS': '1', 'lines-MAX_NUM_FORMS': '1000',
             'lines-0-product_option': f'standard:{self.good.pk}', 'lines-0-description': '',
-            'lines-0-quantity': '2', 'lines-0-unit': 'tampered', 'lines-0-unit_price': '320',
+            'lines-0-quantity': '2', 'lines-0-unit': 'tampered', 'lines-0-unit_price': '',
         })
         self.assertRedirects(response, reverse('manual_invoice_document', args=[1]))
         invoice = ManualInvoice.raw_objects.get(business=self.business)
         line = invoice.lines.get()
-        self.assertEqual((invoice.customer_name, invoice.customer_phone, line.description, line.unit), ('Ada', '', 'Bread', 'pack'))
+        self.assertEqual((invoice.customer_name, invoice.customer_phone, line.description, line.unit, line.unit_price), ('Ada', '', 'Bread', 'pack', Decimal('80.00')))
         self.assertEqual(Customer.raw_objects.filter(business=self.business).count(), 1)
+
+    def test_manual_invoice_uses_distribution_price_without_customer_agreement(self):
+        from inventory.models import FinishedGoodChannelPrice
+        from sales.models import ManualInvoice
+
+        FinishedGoodChannelPrice.objects.create(
+            finished_good=self.good, channel='distribution', price=Decimal('65.00'),
+        )
+        response = self.client.post(reverse('manual_invoice_create'), {
+            'period_start': '2026-10-09', 'period_end': '2026-10-09',
+            'customer_name': 'New bill-to name',
+            'lines-TOTAL_FORMS': '1', 'lines-INITIAL_FORMS': '0', 'lines-MIN_NUM_FORMS': '1', 'lines-MAX_NUM_FORMS': '1000',
+            'lines-0-product_option': f'standard:{self.good.pk}', 'lines-0-description': '',
+            'lines-0-quantity': '2', 'lines-0-unit': 'tampered', 'lines-0-unit_price': '',
+        })
+
+        self.assertRedirects(response, reverse('manual_invoice_document', args=[1]))
+        line = ManualInvoice.raw_objects.get(business=self.business).lines.get()
+        self.assertEqual((line.unit, line.unit_price), ('loaf', Decimal('65.00')))

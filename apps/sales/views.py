@@ -12,7 +12,8 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods
 
 from .forms import (SaleForm, SaleItemFormSet, CustomerForm, CustomerProductPriceFormSet,
-                    ManualInvoiceForm, ManualInvoiceLineFormSet, manual_invoice_product_options)
+                    ManualInvoiceForm, ManualInvoiceLineFormSet, manual_invoice_customer_prices,
+                    manual_invoice_product_options)
 from .models import Customer, CustomerPayment, CustomerProductPrice, ManualInvoice, Sale, SaleItem, return_prefetch
 from inventory.models import FinishedGood
 from production.models import ProductionCostSnapshot
@@ -325,11 +326,16 @@ def manual_invoice_create(request):
         return render(request, '403.html', status=403)
     invoice = ManualInvoice(business=request.business, created_by=request.user)
     product_options = manual_invoice_product_options(request.business)
+    customer_prices = manual_invoice_customer_prices(request.business)
+    selected_customer_id = request.POST.get('existing_customer') if request.method == 'POST' else None
     if request.method == 'POST':
         form = ManualInvoiceForm(request.POST, instance=invoice, business=request.business)
         formset = ManualInvoiceLineFormSet(
             request.POST, instance=invoice, prefix='lines',
-            form_kwargs={'business': request.business, 'product_options': product_options},
+            form_kwargs={
+                'business': request.business, 'product_options': product_options,
+                'customer_prices': customer_prices, 'customer_id': selected_customer_id,
+            },
         )
         if form.is_valid() and formset.is_valid():
             with transaction.atomic():
@@ -349,11 +355,15 @@ def manual_invoice_create(request):
         )
         formset = ManualInvoiceLineFormSet(
             instance=invoice, prefix='lines',
-            form_kwargs={'business': request.business, 'product_options': product_options},
+            form_kwargs={
+                'business': request.business, 'product_options': product_options,
+                'customer_prices': customer_prices,
+            },
         )
     return render(request, 'sales/manual_invoice_form.html', {
         'form': form, 'formset': formset,
         'manual_invoice_product_options': product_options,
+        'manual_invoice_customer_prices': customer_prices,
         'manual_invoice_customers': [
             {'id': customer.pk, 'name': customer.name, 'phone': customer.phone, 'email': customer.email}
             for customer in Customer.objects.filter(business=request.business).order_by('name')

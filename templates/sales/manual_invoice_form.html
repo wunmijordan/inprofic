@@ -29,10 +29,21 @@
 </div>
 {{ manual_invoice_product_options|json_script:"manual-invoice-product-options" }}
 {{ manual_invoice_customers|json_script:"manual-invoice-customers" }}
+{{ manual_invoice_customer_prices|json_script:"manual-invoice-customer-prices" }}
 <script>
   (() => {
     const options = JSON.parse(document.getElementById('manual-invoice-product-options').textContent);
     const customers = Object.fromEntries(JSON.parse(document.getElementById('manual-invoice-customers').textContent).map((customer) => [String(customer.id), customer]));
+    const customerPrices = JSON.parse(document.getElementById('manual-invoice-customer-prices').textContent);
+    const existingCustomer = document.querySelector('[name="existing_customer"]');
+
+    function priceFor(option) {
+      if (option.customer_price_eligible && existingCustomer?.value) {
+        const agreedPrice = customerPrices[existingCustomer.value]?.[option.finished_good_id];
+        if (agreedPrice !== undefined) return agreedPrice;
+      }
+      return option.price;
+    }
 
     function wireLine(row) {
       const product = row.querySelector('select[name$="-product_option"]');
@@ -42,16 +53,18 @@
       const price = row.querySelector('input[name$="-unit_price"]');
       if (!product || product.dataset.manualInvoiceWired) return;
       product.dataset.manualInvoiceWired = '1';
-      const refresh = (selected) => {
+      const refresh = (selected, refreshPrice = false) => {
         const option = options[product.value];
         unit.value = option ? option.unit : '';
         unitLabel.textContent = option ? option.unit_label : '—';
-        if (selected && option) {
-          description.value = option.name;
-          if (option.price) price.value = option.price;
+        if (option && (selected || refreshPrice)) {
+          if (selected) description.value = option.name;
+          const resolvedPrice = priceFor(option);
+          if (resolvedPrice) price.value = resolvedPrice;
         }
       };
       product.addEventListener('change', () => refresh(true));
+      row.manualInvoiceRefresh = refresh;
       refresh(false);
     }
 
@@ -59,14 +72,15 @@
       root.querySelectorAll('#manual-invoice-lines tr').forEach(wireLine);
     }
 
-    const existingCustomer = document.querySelector('[name="existing_customer"]');
     if (existingCustomer) {
       existingCustomer.addEventListener('change', () => {
         const customer = customers[existingCustomer.value];
-        if (!customer) return;
-        document.querySelector('[name="customer_name"]').value = customer.name;
-        document.querySelector('[name="customer_phone"]').value = customer.phone;
-        document.querySelector('[name="customer_email"]').value = customer.email;
+        if (customer) {
+          document.querySelector('[name="customer_name"]').value = customer.name;
+          document.querySelector('[name="customer_phone"]').value = customer.phone;
+          document.querySelector('[name="customer_email"]').value = customer.email;
+        }
+        document.querySelectorAll('#manual-invoice-lines tr').forEach((row) => row.manualInvoiceRefresh?.(false, true));
       });
     }
     document.addEventListener('inprofic:formset-row-added', (event) => wireLine(event.detail.row));

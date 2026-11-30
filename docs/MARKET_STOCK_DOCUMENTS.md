@@ -36,7 +36,9 @@ customer to copy their details into this invoice, or type a new bill-to name;
 neither action changes the live customer list. Enter a single date or a From/To
 period, then choose a product and its available selling portion or enter a
 custom line. Quantity uses the selected selling unit, including its configured
-packaging factor. The issued document is retained in the Reference invoices list and prints with
+packaging factor. For a standard product, a selected customer's Distribution
+price is used before the Distribution channel price; explicit individual and
+bulk selling-portion prices remain attached to those portions. The issued document is retained in the Reference invoices list and prints with
 the same storefront invoice layout as period invoices. It is a document snapshot:
 creating it does not release or adjust stock, create a Sale, change customer
 receivables, record a payment, send an e-invoice, or add an audit event. The

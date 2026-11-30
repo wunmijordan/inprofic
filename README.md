@@ -115,7 +115,8 @@ what was borrowed and what was deliberately left out).
   Market Stock also keeps a separate stack of manually built reference invoices
   for work that was not entered into live stock records; each can cover one day
   or a date range, copy an existing customer or capture a new bill-to snapshot,
-  and use configured product selling portions or custom lines. They print in the
+  and use configured product selling portions or custom lines. Standard products
+  use that customer's Distribution price before the channel price. They print in the
   same storefront invoice style without changing stock, sales, payments or audit
   history.
   See [documents and corrections](docs/MARKET_STOCK_DOCUMENTS.md).
