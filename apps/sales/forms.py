@@ -141,6 +141,8 @@ class ManualInvoiceForm(StyledModelForm):
         self.fields["existing_customer"].label_from_instance = lambda customer: (
             customer.name if customer.active else f"{customer.name} (archived)"
         )
+        if self.instance.customer_master_id:
+            self.fields["existing_customer"].initial = self.instance.customer_master_id
         self.fields["customer_name"].required = False
 
     def clean(self):
@@ -155,6 +157,14 @@ class ManualInvoiceForm(StyledModelForm):
             self.add_error("customer_name", "Enter the customer or bill-to name.")
         cleaned["customer_name"] = name
         return cleaned
+
+    def save(self, commit=True):
+        invoice = super().save(commit=False)
+        invoice.customer_master = self.cleaned_data.get("existing_customer")
+        if commit:
+            invoice.save()
+            self.save_m2m()
+        return invoice
 
 
 def manual_invoice_product_options(business):
@@ -253,6 +263,8 @@ class ManualInvoiceLineForm(StyledModelForm):
         self.fields["product_option"].choices = [("", "Custom line")] + [
             (key, option["label"]) for key, option in self.product_options.items()
         ]
+        if self.instance.product_option_key in self.product_options:
+            self.fields["product_option"].initial = self.instance.product_option_key
         self.fields["description"].required = False
         self.fields["unit_price"].required = False
         self.fields["quantity"].widget.attrs["class"] = (
@@ -294,6 +306,23 @@ class ManualInvoiceLineForm(StyledModelForm):
         if price is not None and price < 0:
             raise forms.ValidationError("Unit price cannot be negative.")
         return price
+
+    def save(self, commit=True):
+        line = super().save(commit=False)
+        option_key = self.cleaned_data.get("product_option") or ""
+        option = self.product_options.get(option_key)
+        if option:
+            line.finished_good_id = option["finished_good_id"]
+            line.product_option_key = option_key
+            line.follows_customer_price = bool(option["customer_price_eligible"] and self.customer_id)
+        else:
+            line.finished_good = None
+            line.product_option_key = ""
+            line.follows_customer_price = False
+        if commit:
+            line.save()
+            self.save_m2m()
+        return line
 
 
 ManualInvoiceLineFormSet = inlineformset_factory(

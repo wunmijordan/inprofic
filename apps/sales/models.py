@@ -108,6 +108,11 @@ class ManualInvoice(BusinessOwnedModel):
     customer_phone = models.CharField(max_length=40, blank=True, default="")
     customer_email = models.EmailField(blank=True, default="")
     customer_note = models.TextField(blank=True, default="")
+    customer_master = models.ForeignKey(
+        Customer, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="manual_reference_invoices",
+        help_text="Optional saved customer used for current Distribution pricing.",
+    )
 
     class Meta:
         ordering = ["-created_at", "-id"]
@@ -157,6 +162,12 @@ class ManualInvoiceLine(TimestampedModel):
     quantity = models.DecimalField(max_digits=14, decimal_places=2)
     unit = models.CharField(max_length=60, blank=True, default="")
     unit_price = models.DecimalField(max_digits=14, decimal_places=2)
+    finished_good = models.ForeignKey(
+        "inventory.FinishedGood", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="manual_invoice_lines",
+    )
+    product_option_key = models.CharField(max_length=80, blank=True, default="")
+    follows_customer_price = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["id"]

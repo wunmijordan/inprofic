@@ -2,8 +2,8 @@
 {% block content %}
 <div class="mx-auto max-w-5xl space-y-4" data-ui-workspace>
   <div class="flex flex-wrap items-start justify-between gap-3">
-    <div><h2 class="text-xl font-display font-semibold">Build reference invoice</h2><p class="mt-1 text-sm">Create a printable invoice from the details you enter here.</p></div>
-    <a href="{% url 'manual_invoice_list' %}" class="workspace-action">Reference invoices</a>
+    <div><h2 class="text-xl font-display font-semibold">{% if creating %}Build{% else %}Edit{% endif %} reference invoice</h2><p class="mt-1 text-sm">Create a printable invoice from the details you enter here.</p></div>
+    <a href="{% url 'manual_invoice_list' %}" data-no-dialog class="workspace-action">Reference invoices</a>
   </div>
   <form method="post" class="workspace-card p-4 sm:p-6" data-form-size="wide" data-no-dialog novalidate>
     {% csrf_token %}
@@ -24,7 +24,7 @@
         </tbody></table>
       </div>
     </section>
-    <div class="mt-6 flex flex-wrap justify-end gap-3"><a href="{% url 'manual_invoice_list' %}" class="workspace-action">Cancel</a><button type="submit" class="workspace-action workspace-action-primary">Issue invoice</button></div>
+    <div class="mt-6 flex flex-wrap justify-end gap-3"><a href="{% url 'manual_invoice_list' %}" data-no-dialog class="workspace-action">Cancel</a><button type="submit" class="workspace-action workspace-action-primary">{% if creating %}Issue{% else %}Save{% endif %} invoice</button></div>
   </form>
 </div>
 {{ manual_invoice_product_options|json_script:"manual-invoice-product-options" }}

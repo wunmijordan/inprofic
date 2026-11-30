@@ -8,12 +8,14 @@ from django.db import transaction
 from django.db.models import Prefetch, Q
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_http_methods
 
 from .forms import (SaleForm, SaleItemFormSet, CustomerForm, CustomerProductPriceFormSet,
                     ManualInvoiceForm, ManualInvoiceLineFormSet, manual_invoice_customer_prices,
                     manual_invoice_product_options)
+from .manual_invoice_pricing import refresh_manual_invoice_customer_prices
 from .models import Customer, CustomerPayment, CustomerProductPrice, ManualInvoice, Sale, SaleItem, return_prefetch
 from inventory.models import FinishedGood
 from production.models import ProductionCostSnapshot
@@ -64,7 +66,7 @@ def customer_list(request):
 
 @login_required
 def customer_form(request, pk=None):
-    obj = get_object_or_404(Customer, pk=pk) if pk else None
+    obj = get_object_or_404(Customer.objects.filter(business=request.business), pk=pk) if pk else None
     customer_instance = obj if obj else Customer(business=request.business, created_by=request.user)
     if request.method == "POST":
         form = CustomerForm(request.POST, instance=obj)
@@ -89,6 +91,7 @@ def customer_form(request, pk=None):
                     price.save()
                 for deleted in price_formset.deleted_objects:
                     deleted.delete()
+                refresh_manual_invoice_customer_prices_for_customer(customer)
             messages.success(request, "Customer saved.")
             from accounts.services import user_has_permission
             if price_formset.has_changed() and customer.product_prices.filter(channel="distribution").exists() and all(
@@ -308,23 +311,50 @@ def _manual_invoice_allowed(request, permission):
     return user_has_permission(request.user, request.business, 'sales', permission)
 
 
+def refresh_manual_invoice_customer_prices_for_customer(customer):
+    """Refresh reference invoices after a saved customer's prices change."""
+    for invoice in ManualInvoice.raw_objects.filter(
+        business=customer.business, customer_master=customer,
+    ):
+        refresh_manual_invoice_customer_prices(invoice)
+
+
 @login_required
 @require_GET
 def manual_invoice_list(request):
     if not _manual_invoice_allowed(request, 'view'):
         return render(request, '403.html', status=403)
     invoices = ManualInvoice.objects.filter(business=request.business).prefetch_related('lines')
+    try:
+        open_invoice = int(request.GET.get('open_invoice') or '')
+    except (TypeError, ValueError):
+        open_invoice = None
+    if open_invoice and not invoices.filter(pk=open_invoice).exists():
+        open_invoice = None
     return render(request, 'sales/manual_invoice_list.html', {
         'invoices': Paginator(invoices, 25).get_page(request.GET.get('page')),
+        'open_invoice': open_invoice,
     })
 
 
 @login_required
 @require_http_methods(['GET', 'POST'])
 def manual_invoice_create(request):
+    return _manual_invoice_form(request)
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def manual_invoice_edit(request, pk):
+    invoice = get_object_or_404(ManualInvoice.objects.filter(business=request.business), pk=pk)
+    return _manual_invoice_form(request, invoice=invoice)
+
+
+def _manual_invoice_form(request, invoice=None):
     if not _manual_invoice_allowed(request, 'edit'):
         return render(request, '403.html', status=403)
-    invoice = ManualInvoice(business=request.business, created_by=request.user)
+    creating = invoice is None
+    invoice = invoice or ManualInvoice(business=request.business, created_by=request.user)
     product_options = manual_invoice_product_options(request.business)
     customer_prices = manual_invoice_customer_prices(request.business)
     selected_customer_id = request.POST.get('existing_customer') if request.method == 'POST' else None
@@ -341,17 +371,20 @@ def manual_invoice_create(request):
             with transaction.atomic():
                 invoice = form.save(commit=False)
                 invoice.business = request.business
-                invoice.created_by = request.user
+                if creating:
+                    invoice.created_by = request.user
                 invoice.save()
                 formset.instance = invoice
                 formset.save()
-            messages.success(request, f'{invoice.reference} is ready to print.')
-            return redirect('manual_invoice_document', pk=invoice.pk)
+                refresh_manual_invoice_customer_prices(invoice)
+            messages.success(request, f'{invoice.reference} has been {"created" if creating else "updated"} and is ready to print.')
+            return redirect(f'{reverse("manual_invoice_list")}?open_invoice={invoice.pk}')
     else:
         entry_date = ledger.default_entry_date()
         form = ManualInvoiceForm(
-            instance=invoice, business=request.business,
-            initial={'period_start': entry_date, 'period_end': entry_date},
+            instance=invoice,
+            business=request.business,
+            initial={'period_start': entry_date, 'period_end': entry_date} if creating else None,
         )
         formset = ManualInvoiceLineFormSet(
             instance=invoice, prefix='lines',
@@ -362,6 +395,7 @@ def manual_invoice_create(request):
         )
     return render(request, 'sales/manual_invoice_form.html', {
         'form': form, 'formset': formset,
+        'invoice': invoice, 'creating': creating,
         'manual_invoice_product_options': product_options,
         'manual_invoice_customer_prices': customer_prices,
         'manual_invoice_customers': [
@@ -369,6 +403,18 @@ def manual_invoice_create(request):
             for customer in Customer.objects.filter(business=request.business).order_by('name')
         ],
     })
+
+
+@login_required
+@require_http_methods(['POST'])
+def manual_invoice_delete(request, pk):
+    if not _manual_invoice_allowed(request, 'edit'):
+        return render(request, '403.html', status=403)
+    invoice = get_object_or_404(ManualInvoice.objects.filter(business=request.business), pk=pk)
+    reference = invoice.reference
+    invoice.delete()
+    messages.success(request, f'{reference} deleted.')
+    return redirect('manual_invoice_list')
 
 
 @login_required
